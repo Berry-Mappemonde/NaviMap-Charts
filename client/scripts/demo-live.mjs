@@ -1,14 +1,36 @@
-const base = (process.env.NAVIMAP_LIVE_MAP_URL || "http://localhost:5173").replace(/\/$/, "");
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const base = (process.env.NAVIMAP_LIVE_MAP_URL || "http://127.0.0.1:5173").replace(/\/$/, "");
 const delayIndex = process.argv.indexOf("--delay");
 const delay = delayIndex >= 0 ? Number(process.argv[delayIndex + 1]) : 900;
 const startDelayIndex = process.argv.indexOf("--start-delay");
 const startDelay = startDelayIndex >= 0 ? Number(process.argv[startDelayIndex + 1]) : 0;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TOKEN_FILE = fileURLToPath(new URL("../.live-token", import.meta.url));
+
+function resolveToken() {
+  const fromEnv = process.env.NAVIMAP_LIVE_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  if (existsSync(TOKEN_FILE)) {
+    const token = readFileSync(TOKEN_FILE, "utf8").trim();
+    if (token) return token;
+  }
+  throw new Error(
+    "Jeton live manquant. Démarrez `npm run live` (écrit client/.live-token) ou exportez NAVIMAP_LIVE_TOKEN.",
+  );
+}
+
+const token = resolveToken();
+const writeHeaders = {
+  "content-type": "application/json",
+  authorization: `Bearer ${token}`,
+};
 
 async function post(event) {
   const response = await fetch(`${base}/api/events`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: writeHeaders,
     body: JSON.stringify(event),
   });
   if (!response.ok) throw new Error(`hub live : HTTP ${response.status} ${await response.text()}`);
@@ -27,7 +49,8 @@ const line = (coordinates, properties = {}) => ({
   geometry: { type: "LineString", coordinates },
 });
 
-await fetch(`${base}/api/reset`, { method: "POST" });
+const reset = await fetch(`${base}/api/reset`, { method: "POST", headers: writeHeaders });
+if (!reset.ok) throw new Error(`hub live : HTTP ${reset.status} ${await reset.text()}`);
 await sleep(startDelay);
 await post({
   type: "status",

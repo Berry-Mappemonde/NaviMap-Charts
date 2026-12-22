@@ -60,12 +60,15 @@ parseur S-57 sera branché.
 modale juridiques. Tant que nos tuiles n’existent pas, le fond est une
 carte terrestre ouverte (tuiles OpenStreetMap).
 
-Le serveur `client/server.mjs` ajoute un hub live en mémoire :
+Le serveur `client/server.mjs` ajoute un hub live en mémoire, lié par
+défaut à `127.0.0.1`. Les POST d’écriture (`/api/events`, `/api/reset`,
+`/api/replay`) exigent un jeton local (`NAVIMAP_LIVE_TOKEN` ou
+`client/.live-token`). Pas de CORS `*`.
 
 ```
 Charts ──────┐  POST /api/events       GET /api/events (SSE)
 Ground ──────┼────────────────► hub ───────────────────────► MapLibre
-Satellites ──┘                 état courant                 couches + statut
+Satellites ──┘  + jeton local          état courant                 couches + statut
 ```
 
 Un événement `status` alimente le bandeau de progression. Un événement

@@ -9,6 +9,12 @@ const GROUPS = {
 const safeId = (id) => `live-${id}`;
 const renderIds = (id) => ["fill", "line", "point", "label", "render"].map((part) => `${safeId(id)}-${part}`);
 
+function colorDot(cssVar, color) {
+  const dot = document.createElement("span");
+  dot.style.setProperty(cssVar, color);
+  return dot;
+}
+
 function paint(layer, key, fallback) {
   const aliases = {
     color: ["line-color", "circle-color", "fill-color"],
@@ -266,7 +272,7 @@ export class LiveMap {
       const section = document.createElement("section");
       section.className = "layer-group";
       const heading = document.createElement("h3");
-      heading.innerHTML = `<span style="--layer-color:${group.color}"></span>${group.title}`;
+      heading.append(colorDot("--layer-color", group.color), group.title);
       section.append(heading);
       if (!layers.length) {
         const empty = document.createElement("p");
@@ -301,8 +307,7 @@ export class LiveMap {
     const message = event.type === "layer"
       ? `${event.action === "remove" ? "Retiré" : "Arrivé"} · ${event.layer.title || event.layer.id}`
       : event.message;
-    item.innerHTML = `<span style="--activity-color:${group.color}"></span>`;
-    item.append(document.createTextNode(message));
+    item.append(colorDot("--activity-color", group.color), document.createTextNode(message));
     this.elements.activity.prepend(item);
     while (this.elements.activity.children.length > 8) this.elements.activity.lastElementChild.remove();
   }

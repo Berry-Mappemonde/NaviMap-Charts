@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,8 +8,21 @@ import { LiveHub } from "./server/live-hub.mjs";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const PRODUCTION = process.argv.includes("--production");
-const HOST = process.env.HOST || "0.0.0.0";
+const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 5173);
+const TOKEN_FILE = join(ROOT, ".live-token");
+
+function resolveLiveToken() {
+  const fromEnv = process.env.NAVIMAP_LIVE_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  if (existsSync(TOKEN_FILE)) {
+    const existing = readFileSync(TOKEN_FILE, "utf8").trim();
+    if (existing) return existing;
+  }
+  const token = randomBytes(24).toString("hex");
+  writeFileSync(TOKEN_FILE, `${token}\n`, { encoding: "utf8", mode: 0o600 });
+  return token;
+}
 const MIME = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -18,7 +32,8 @@ const MIME = {
   ".svg": "image/svg+xml",
 };
 
-const hub = new LiveHub();
+const TOKEN = resolveLiveToken();
+const hub = new LiveHub({ token: TOKEN });
 let vite;
 
 function serveDist(request, response) {
@@ -60,8 +75,11 @@ if (!PRODUCTION) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`NaviMap live : http://localhost:${PORT}`);
-  console.log(`SSE : http://localhost:${PORT}/api/events`);
+  console.log(`NaviMap live : http://${HOST}:${PORT}`);
+  console.log(`SSE : http://${HOST}:${PORT}/api/events`);
+  console.log("POST /api/events, /api/reset, /api/replay : jeton local requis");
+  console.log(`  Authorization: Bearer ${TOKEN}`);
+  console.log(`  ou X-NaviMap-Token (fichier ${TOKEN_FILE})`);
 });
 
 async function shutdown() {

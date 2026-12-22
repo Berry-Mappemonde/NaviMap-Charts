@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-3. Ouvrez l’adresse affichée (en général `http://localhost:5173`).
+3. Ouvrez l’adresse affichée (en général `http://127.0.0.1:5173`).
 4. Cochez la case d’avertissement — sans elle, la carte ne s’affiche pas.
 
 Le fond actuel est une carte **terrestre** ouverte (OpenStreetMap). Pour la carte
@@ -36,10 +36,13 @@ cd client
 npm run live
 ```
 
-Ouvrez `http://localhost:5173`. Le serveur expose un flux SSE
-`GET /api/events`; les pipelines publient leurs statuts et leurs couches sur
-`POST /api/events`. Les reconnexions reçoivent immédiatement l’état courant,
-donc aucune actualisation manuelle de la page n’est nécessaire.
+Ouvrez `http://127.0.0.1:5173`. Le serveur écoute **127.0.0.1** par défaut
+(`HOST` pour changer). Il expose un flux SSE `GET /api/events`; les pipelines
+publient leurs statuts et leurs couches sur `POST /api/events` avec le jeton
+local (`Authorization: Bearer …` ou `X-NaviMap-Token`). Au démarrage, le
+serveur écrit `client/.live-token` (ou honore `NAVIMAP_LIVE_TOKEN`). Les
+reconnexions reçoivent immédiatement l’état courant, donc aucune
+actualisation manuelle de la page n’est nécessaire.
 
 Dans deux autres terminaux, par exemple :
 
@@ -49,16 +52,18 @@ cd navimap-charts/client
 npm run demo:live
 
 # Les autres dépôts publient leurs vraies sorties dès qu’elles sont écrites
-navimap-ground demo --out out --live-url http://localhost:5173
-navimap-sat demo --out work/demo --live-url http://localhost:5173 --live-delay 0.8
+# (NAVIMAP_LIVE_TOKEN doit correspondre au jeton du hub)
+navimap-ground demo --out out --live-url http://127.0.0.1:5173
+navimap-sat demo --out work/demo --live-url http://127.0.0.1:5173 --live-delay 0.8
 ```
 
-`NAVIMAP_LIVE_MAP_URL=http://localhost:5173` remplace aussi l’option
+`NAVIMAP_LIVE_MAP_URL=http://127.0.0.1:5173` remplace aussi l’option
 `--live-url` côté Python.
 
-Pour une démonstration, ouvrez `http://localhost:5173/?demo=1` : un bouton
+Pour une démonstration, ouvrez `http://127.0.0.1:5173/?demo=1` : un bouton
 rejoue progressivement l’état réellement reçu par le hub (il ne régénère pas
-de données).
+de données). Le bouton POST `/api/replay` s’authentifie via le cookie
+HttpOnly posé par le flux SSE (même origine, `SameSite=Strict`).
 
 Pour servir un build sans Vite :
 

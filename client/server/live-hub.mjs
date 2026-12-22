@@ -1,16 +1,43 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { LiveState } from "./live-state.mjs";
 
 const JSON_LIMIT = 12 * 1024 * 1024;
+export const LIVE_TOKEN_COOKIE = "navimap_live_token";
 
-function sendJson(response, status, payload) {
+function sendJson(response, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-    "access-control-allow-origin": "*",
+    ...extraHeaders,
   });
   response.end(body);
+}
+
+function readCookie(request, name) {
+  const header = request.headers.cookie;
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(rest.join("="));
+  }
+  return "";
+}
+
+function readProvidedToken(request) {
+  const auth = request.headers.authorization || "";
+  if (auth.startsWith("Bearer ")) return auth.slice("Bearer ".length).trim();
+  const header = request.headers["x-navimap-token"];
+  if (typeof header === "string" && header.trim()) return header.trim();
+  return readCookie(request, LIVE_TOKEN_COOKIE);
+}
+
+function tokensMatch(provided, expected) {
+  if (typeof provided !== "string" || !provided || !expected) return false;
+  const left = createHash("sha256").update(provided).digest();
+  const right = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(left, right);
 }
 
 async function readJson(request) {
@@ -41,7 +68,12 @@ function writeSse(response, event, payload, id = null) {
 }
 
 export class LiveHub {
-  constructor({ state = new LiveState(), heartbeatMs = 15_000 } = {}) {
+  constructor({ state = new LiveState(), heartbeatMs = 15_000, token = process.env.NAVIMAP_LIVE_TOKEN } = {}) {
+    const resolved = typeof token === "string" ? token.trim() : "";
+    if (!resolved) {
+      throw new Error("NAVIMAP_LIVE_TOKEN (ou LiveHub({ token })) est requis pour les POST");
+    }
+    this.token = resolved;
     this.state = state;
     this.clients = new Set();
     this.replayTimers = new Set();
@@ -51,31 +83,34 @@ export class LiveHub {
     this.heartbeat.unref?.();
   }
 
+  cookieHeader() {
+    return `${LIVE_TOKEN_COOKIE}=${encodeURIComponent(this.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400`;
+  }
+
+  allowWrite(request, response) {
+    if (tokensMatch(readProvidedToken(request), this.token)) return true;
+    request.resume();
+    sendJson(response, 401, { accepted: false, error: "jeton local requis" });
+    return false;
+  }
+
   async handle(request, response) {
     const url = new URL(request.url, "http://localhost");
     if (!url.pathname.startsWith("/api/")) return false;
 
-    if (request.method === "OPTIONS") {
-      response.writeHead(204, {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
-        "access-control-allow-headers": "content-type",
-      });
-      response.end();
-      return true;
-    }
+    const sessionHeaders = { "set-cookie": this.cookieHeader() };
 
     if (request.method === "GET" && url.pathname === "/api/health") {
       sendJson(response, 200, {
         ok: true,
         clients: this.clients.size,
         seq: this.state.seq,
-      });
+      }, sessionHeaders);
       return true;
     }
 
     if (request.method === "GET" && url.pathname === "/api/state") {
-      sendJson(response, 200, this.state.snapshot());
+      sendJson(response, 200, this.state.snapshot(), sessionHeaders);
       return true;
     }
 
@@ -85,7 +120,7 @@ export class LiveHub {
         "cache-control": "no-cache, no-transform",
         connection: "keep-alive",
         "x-accel-buffering": "no",
-        "access-control-allow-origin": "*",
+        "set-cookie": this.cookieHeader(),
       });
       response.flushHeaders?.();
       writeSse(response, "snapshot", this.state.snapshot(), this.state.seq);
@@ -95,6 +130,7 @@ export class LiveHub {
     }
 
     if (request.method === "POST" && url.pathname === "/api/events") {
+      if (!this.allowWrite(request, response)) return true;
       try {
         const event = this.state.apply(await readJson(request));
         this.broadcast(event);
@@ -106,6 +142,7 @@ export class LiveHub {
     }
 
     if (request.method === "POST" && url.pathname === "/api/reset") {
+      if (!this.allowWrite(request, response)) return true;
       const event = this.state.apply({ type: "reset", pipeline: "charts" });
       this.broadcast(event);
       sendJson(response, 202, { accepted: true, id: event.id });
@@ -113,6 +150,7 @@ export class LiveHub {
     }
 
     if (request.method === "POST" && url.pathname === "/api/replay") {
+      if (!this.allowWrite(request, response)) return true;
       const requested = Number(url.searchParams.get("interval") || 650);
       const interval = Math.max(200, Math.min(3_000, Number.isFinite(requested) ? requested : 650));
       const count = this.replay(interval);

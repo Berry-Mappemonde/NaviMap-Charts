@@ -9,6 +9,17 @@ function requiredText(value, field) {
   return value.trim();
 }
 
+function sanitizeDisplayText(value, field, max = 240) {
+  const text = requiredText(value, field)
+    .replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .slice(0, max)
+    .trim();
+  if (!text) throw new TypeError(`${field} doit être une chaîne non vide`);
+  return text;
+}
+
 function normalizeProgress(value) {
   if (value == null) return null;
   const progress = Number(value);
@@ -46,7 +57,7 @@ function normalizeLayer(raw, pipeline) {
   return {
     ...raw,
     id,
-    title: requiredText(raw.title || id, "layer.title"),
+    title: sanitizeDisplayText(raw.title || id, "layer.title"),
     kind,
     group,
     visible: raw.visible !== false,
@@ -81,7 +92,7 @@ export class LiveState {
       const event = {
         ...base,
         phase: requiredText(raw.phase || "working", "phase"),
-        message: requiredText(raw.message, "message"),
+        message: sanitizeDisplayText(raw.message, "message"),
         progress: normalizeProgress(raw.progress),
       };
       this.statuses.set(pipeline, event);

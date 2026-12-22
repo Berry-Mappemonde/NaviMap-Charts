@@ -59,6 +59,28 @@ test("remplace puis retire une couche par identifiant", () => {
   assert.equal(state.snapshot().layers.length, 0);
 });
 
+test("échappe les titres et messages injectés", () => {
+  const state = new LiveState();
+  const layer = state.apply({
+    type: "layer",
+    pipeline: "charts",
+    layer: {
+      id: "charts-xss",
+      title: `<img src=x onerror=alert(1)>Emprise`,
+      kind: "geojson",
+      data: collection,
+    },
+  });
+  assert.equal(layer.layer.title, "Emprise");
+  const status = state.apply({
+    type: "status",
+    pipeline: "charts",
+    phase: "tiles",
+    message: "<script>alert(1)</script>Tuiles prêtes",
+  });
+  assert.equal(status.message, "Tuiles prêtes");
+});
+
 test("refuse une couche ou une progression invalide", () => {
   const state = new LiveState();
   assert.throws(
